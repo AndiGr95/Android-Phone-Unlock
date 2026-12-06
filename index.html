@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pattern unlock helper · Android dead-screen unlock</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0a0c10;
+    --surface: #12151b;
+    --surface-2: #181c24;
+    --border: #232832;
+    --border-strong: #323946;
+    --text: #e8eaee;
+    --muted: #8993a3;
+    --accent: #6ea8ff;
+    --accent-soft: rgba(110,168,255,.14);
+    --go: #34d399;
+    --go-soft: rgba(52,211,153,.14);
+    --danger: #f87171;
+    --danger-soft: rgba(248,113,113,.14);
+    --warn: #fbbf24;
+    --warn-soft: rgba(251,191,36,.10);
+    --hover: #5fd0ff;
+    --touch: #ff5c5c;
+    --radius: 14px;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font: 14px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(900px 500px at 12% -10%, rgba(110,168,255,.10), transparent 60%),
+      radial-gradient(700px 400px at 100% 0%, rgba(52,211,153,.06), transparent 55%),
+      var(--bg);
+    min-height: 100vh;
+  }
+
+  /* ---------- top bar ---------- */
+  header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 24px; border-bottom: 1px solid var(--border);
+    background: rgba(10,12,16,.7); backdrop-filter: blur(10px);
+    position: sticky; top: 0; z-index: 5;
+  }
+  .logo {
+    width: 32px; height: 32px; border-radius: 9px; flex: none;
+    display: grid; place-items: center; font-size: 17px;
+    background: linear-gradient(135deg, #3b6fd6, #6ea8ff); color: #fff;
+    box-shadow: 0 4px 14px rgba(110,168,255,.35);
+  }
+  header h1 { font-size: 16px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
+  header .sub { color: var(--muted); font-size: 12px; margin-top: 1px; }
+  .spacer { flex: 1; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 500;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+  .pill.ok .dot { background: var(--go); box-shadow: 0 0 8px var(--go); }
+  .pill.bad .dot { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
+  .pill.ok { color: var(--text); }
+
+  /* ---------- layout ---------- */
+  main {
+    display: grid; grid-template-columns: minmax(240px, 290px) auto minmax(340px, 540px);
+    gap: 28px; padding: 18px 24px; justify-content: center; align-items: start;
+  }
+  #tools { position: sticky; top: 76px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  #tools .card { padding: 14px 16px; }
+  #tools .row .spacer { display: none; }
+  #tools .row button { flex: 1 1 auto; }
+  #left { position: sticky; top: 76px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .phone {
+    padding: 11px; border-radius: 40px;
+    background: linear-gradient(145deg, #2a303b, #0e1116 55%);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 30px 70px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.03) inset;
+    position: relative;
+  }
+  .phone::before { /* speaker slit */
+    content: ""; position: absolute; top: 4px; left: 50%; transform: translateX(-50%);
+    width: 54px; height: 3px; border-radius: 3px; background: #05070a;
+  }
+  canvas { display: block; border-radius: 30px; cursor: crosshair; background: #000; }
+  .readout {
+    display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+    font-family: var(--mono); font-size: 12px; color: var(--muted);
+  }
+  .chip {
+    background: var(--surface-2); border: 1px solid var(--border);
+    padding: 3px 10px; border-radius: 8px;
+  }
+  .state-away { color: #9aa3b0; } .state-hover { color: var(--hover); } .state-touch { color: var(--touch); font-weight: 700; }
+
+  /* ---------- cards ---------- */
+  #right { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .card {
+    background: linear-gradient(180deg, var(--surface), #0f1217);
+    border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 18px;
+  }
+  .card h2 {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 15px; font-weight: 650; margin: 0 0 4px; letter-spacing: -.01em;
+  }
+  .badge {
+    width: 22px; height: 22px; border-radius: 50%; flex: none;
+    display: grid; place-items: center; font-size: 12px; font-weight: 700;
+    background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(110,168,255,.35);
+  }
+  .card p { margin: 6px 0; color: #c3c9d4; }
+  .hint { color: var(--muted); font-size: 12.5px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+  .grid-2 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+
+  .status-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+  .status-grid .chip { font-family: inherit; font-size: 12px; color: var(--text); }
+  .status-grid .chip b { color: var(--accent); font-weight: 600; }
+  .job { margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .alert {
+    margin-top: 12px; padding: 9px 12px; border-radius: 10px; font-size: 12.5px;
+    background: var(--warn-soft); border: 1px solid rgba(251,191,36,.28); color: #f3d38a;
+  }
+  .alert.err { background: var(--danger-soft); border-color: rgba(248,113,113,.35); color: #fca5a5; }
+
+  /* ---------- controls ---------- */
+  button {
+    font: inherit; font-weight: 550; color: var(--text); cursor: pointer;
+    background: var(--surface-2); border: 1px solid var(--border-strong);
+    border-radius: 10px; padding: 7px 13px;
+    transition: background .15s, border-color .15s, transform .05s, box-shadow .15s;
+  }
+  button:hover { background: #20252f; border-color: #43506a; }
+  button:active { transform: translateY(1px); }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.go { background: linear-gradient(180deg, #2fbf8d, #1f9d73); border-color: #35d3a0; color: #04140e; box-shadow: 0 6px 18px rgba(52,211,153,.22); }
+  button.go:hover { background: linear-gradient(180deg, #3bd29d, #25ad82); }
+  button.danger { background: var(--danger-soft); border-color: rgba(248,113,113,.45); color: #fecaca; }
+  button.danger:hover { background: rgba(248,113,113,.24); }
+  button.ghost { background: transparent; }
+  button.small { padding: 4px 10px; font-size: 12.5px; }
+
+  input[type=text], input[type=number], select {
+    font: inherit; color: var(--text); background: #0c0f14;
+    border: 1px solid var(--border-strong); border-radius: 9px; padding: 7px 10px; width: 100%;
+  }
+  input[type=text] { min-width: 0; font-family: var(--mono); letter-spacing: .08em; font-size: 15px; }
+  select { width: auto; }
+  input:hover, select:hover { border-color: #43506a; }
+
+  .field-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .field-inline > span { color: var(--muted); font-size: 12.5px; }
+
+  /* toggle switches */
+  .toggle { display: flex; align-items: flex-start; gap: 12px; padding: 8px 0; cursor: pointer; }
+  .toggle input { position: absolute; opacity: 0; pointer-events: none; }
+  .toggle .track {
+    width: 36px; height: 20px; border-radius: 999px; flex: none; margin-top: 2px;
+    background: #2a303b; border: 1px solid var(--border-strong); position: relative; transition: background .2s;
+  }
+  .toggle .track::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
+    background: #aab3c2; transition: transform .2s, background .2s;
+  }
+  .toggle input:checked + .track { background: var(--accent-soft); border-color: var(--accent); }
+  .toggle input:checked + .track::after { transform: translateX(16px); background: var(--accent); }
+  .toggle input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .toggle .t b { display: block; font-weight: 600; }
+  .toggle .t span { color: var(--muted); font-size: 12.5px; }
+
+  kbd {
+    font: 600 11.5px var(--mono); color: #cdd5e2;
+    background: #1b2029; border: 1px solid var(--border-strong); border-bottom-width: 2px;
+    border-radius: 6px; padding: 1px 6px; white-space: nowrap;
+  }
+  .keys { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px 14px; margin-top: 12px; font-size: 12.5px; color: var(--muted); }
+  .keys div { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  details { margin-top: 10px; }
+  summary { cursor: pointer; color: var(--accent); font-size: 12.5px; user-select: none; }
+  details[open] summary { margin-bottom: 4px; }
+
+  #calList { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+  #calList .chip { color: #7ee2b8; border-color: rgba(52,211,153,.3); }
+  #calList .none { background: none; border: none; padding: 0; color: var(--muted); font-family: inherit; }
+
+  #toast {
+    position: fixed; bottom: 22px; left: 50%; transform: translate(-50%, 12px);
+    background: #1d222c; border: 1px solid var(--border-strong); color: var(--text);
+    padding: 10px 16px; border-radius: 12px; opacity: 0; pointer-events: none;
+    box-shadow: 0 12px 34px rgba(0,0,0,.5); transition: opacity .25s, transform .25s; z-index: 20;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (max-width: 1000px) {
+    main { grid-template-columns: 1fr; }
+    #left, #tools { position: static; }
+    #tools { order: 2; }
+    #left { order: 1; }
+    #right { order: 3; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">⌁</div>
+  <div>
+    <h1>Pattern unlock helper</h1>
+    <div class="sub">Unlock an Android phone with a dead screen over USB</div>
+  </div>
+  <div class="spacer"></div>
+  <span class="pill" id="modeTag">pen mode</span>
+  <span class="pill" id="conn"><span class="dot"></span><span id="connText">connecting…</span></span>
+</header>
+
+<main>
+  <aside id="tools">
+    <section class="card">
+      <h2><span class="badge">+</span>Live mode</h2>
+      <label class="toggle">
+        <input type="checkbox" id="live" checked><span class="track"></span>
+        <span class="t"><b>Draw with your mouse</b><span>Hold the left button in the picture = finger on the screen. After pressing, wait about half a second before moving.</span></span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="liveHover" checked><span class="track"></span>
+        <span class="t"><b>Also hover while the button is up</b><span>TalkBack announces what's under the pen, but hovering also draws on the pattern screen.</span></span>
+      </label>
+    </section>
+
+    <section class="card">
+      <h2><span class="badge">+</span>Other actions <span class="hint" style="font-weight:400">at the pen position</span></h2>
+      <div class="row" style="margin-top:8px">
+        <button id="tapBtn">Tap</button>
+        <button id="dtapBtn">Double tap <span class="hint">(TalkBack: activate)</span></button>
+        <button id="swipeBtn">Swipe up from middle</button>
+        <button id="liftBtn" class="ghost">Lift pen</button>
+      </div>
+      <p class="hint">If the screen went off, press the phone's power button once. With TalkBack, the lock screen is often opened with a two-finger swipe up, or by double-tapping the “Unlock” item.</p>
+    </section>
+    <section class="card">
+      <h2><span class="badge">+</span>Screen resolution</h2>
+      <p class="hint" style="margin-top:2px">Portrait pixels of your phone. Saved automatically.</p>
+      <div class="row" style="margin-top:8px">
+        <select id="resPreset" style="width:100%">
+          <option value="">Preset…</option>
+          <option value="720x1560">720 × 1560</option>
+          <option value="720x1600">720 × 1600</option>
+          <option value="1080x1920">1080 × 1920</option>
+          <option value="1080x2160">1080 × 2160</option>
+          <option value="1080x2280">1080 × 2280</option>
+          <option value="1080x2340">1080 × 2340</option>
+          <option value="1080x2400">1080 × 2400</option>
+          <option value="1440x2960">1440 × 2960</option>
+          <option value="1440x3200">1440 × 3200</option>
+        </select>
+      </div>
+      <div class="row" style="margin-top:8px; flex-wrap:nowrap">
+        <input type="number" id="resW" min="200" max="10000" step="1" aria-label="Width" style="min-width:0">
+        <span class="hint">×</span>
+        <input type="number" id="resH" min="200" max="10000" step="1" aria-label="Height" style="min-width:0">
+        <button id="resApply" class="small">Apply</button>
+      </div>
+    </section>
+  </aside>
+
+  <div id="left">
+    <div class="phone"><canvas id="phone"></canvas></div>
+    <div class="readout" id="statusline"></div>
+  </div>
+
+  <div id="right">
+    <section class="card">
+      <div class="status-grid" id="statusBox"><span class="chip">connecting…</span></div>
+      <div class="job" id="jobLine"></div>
+      <div id="alerts"></div>
+    </section>
+
+    <section class="card">
+      <h2><span class="badge">1</span>Check that the phone reacts</h2>
+      <p>Click the phone picture: the pen <b>jumps</b> there and <b>hovers</b>, and TalkBack should announce what is under it (try the top: clock, battery). Then press <kbd>1</kbd>–<kbd>9</kbd> and listen for “Element 7”.</p>
+      <div class="keys">
+        <div><kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> nudge 10 px</div>
+        <div><kbd>Shift</kbd> 50 px · <kbd>Alt</kbd> 2 px</div>
+        <div><kbd>1</kbd>–<kbd>9</kbd> jump to dot</div>
+        <div><kbd>Esc</kbd> / right-click lift &amp; abort</div>
+      </div>
+      <details>
+        <summary>⚠ Careful when nudging</summary>
+        <div class="alert" style="margin-top:6px">With TalkBack on, the pattern screen treats a hovering pointer as a finger. Jumping onto one dot is safe (fewer than 4 dots don't count as an attempt), but don't <i>nudge</i> the hovering pen across 4 or more dots.</div>
+      </details>
+      <div id="mouseBox" style="display:none">
+        <div class="row">
+          <b>Mouse mode</b><span class="hint">position is only estimated.</span>
+          <button id="homeBtn" class="small">Home (top-left)</button>
+          <span class="field-inline"><span>Gain</span><input type="number" id="gain" step="0.05" value="1.0" style="width:80px"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="badge">2</span>Calibrate the dots <span class="hint" style="font-weight:400">only if needed</span></h2>
+      <p>Wrong announcement? Nudge with the arrow keys until it's right, then press <kbd>C</kbd> + the dot number (e.g. <kbd>C</kbd> <kbd>7</kbd>). Dots 7 and 3 are enough.</p>
+      <div class="row">
+        <span class="field-inline"><span>Save pen as dot</span><select id="calDot"></select></span>
+        <button id="calSave" class="small">Save</button>
+        <button id="calClear" class="small ghost">Clear</button>
+      </div>
+      <div id="calList"></div>
+    </section>
+
+    <section class="card">
+      <h2><span class="badge">3</span>Draw the pattern</h2>
+      <div class="row" style="margin-top:8px">
+        <label class="field-inline" style="flex:1 1 200px">
+          <span>Pattern</span>
+          <input type="text" id="pattern" value="1 2 3 4 5 6 7 8 9" size="16" spellcheck="false" autocomplete="off">
+        </label>
+        <label class="field-inline">
+          <span>Method</span>
+          <select id="method">
+            <option value="touch">Touch (tip down)</option>
+            <option value="hover">Hover (TalkBack)</option>
+          </select>
+        </label>
+      </div>
+      <div class="grid-2">
+        <label class="field">Speed (px/s)<input type="number" id="speed" value="450" step="50"></label>
+        <label class="field">Hold at start (s)<input type="number" id="hold" value="0.6" step="0.1"></label>
+        <label class="field">Pause at dot (s)<input type="number" id="dotPause" value="0.12" step="0.02"></label>
+      </div>
+      <div class="row" style="margin-top:16px">
+        <button class="go" id="drawBtn">▶ Draw pattern</button>
+        <button class="danger" id="abortBtn">■ Abort / lift <kbd>Esc</kbd></button>
+        <span class="spacer"></span>
+        <span class="hint">Attempts this session: <b id="attempts" style="color:var(--text)">0</b></span>
+      </div>
+      <details>
+        <summary>What does the orange line mean?</summary>
+        <div class="hint">It's the path that will be drawn. The pen holds still briefly after touching down so TalkBack doesn't take it for a swipe gesture, then moves slowly through the dots.</div>
+      </details>
+    </section>
+
+  </div>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const cv = $('phone'), ctx = cv.getContext('2d');
+let S = { w: 1080, h: 2400, x: 540, y: 1200, state: 'away', mode: 'pen' };
+let cfg = { points: [] };     // calibration points [{n,x,y}]
+let attempts = 0;
+let hoverCanvas = null;       // local mouse position on canvas in phone px
+let trail = [];
+let scale = 1;
+
+// default guess for the MIUI pattern grid on a 1080x2400 screen
+const DEF = { cx: 540, sx: 270, cy: 1660, sy: 280 };
+
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2400);
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+async function api(body) {
+  try {
+    const r = await fetch('/api/cmd', { method: 'POST', body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!j.ok && j.error) toast(j.error);
+    return j;
+  } catch (e) { toast('server not reachable'); return { ok: false }; }
+}
+
+// ---------- grid model ----------
+function fitAxis(pairs, def) {  // pairs: [index(-1,0,1), value]
+  if (!pairs.length) return def;
+  const idx = new Set(pairs.map(p => p[0]));
+  if (idx.size < 2) {
+    const c = pairs.reduce((a, p) => a + p[1] - p[0] * def.s, 0) / pairs.length;
+    return { c, s: def.s };
+  }
+  const n = pairs.length, mi = pairs.reduce((a, p) => a + p[0], 0) / n, mv = pairs.reduce((a, p) => a + p[1], 0) / n;
+  let num = 0, den = 0;
+  for (const [i, v] of pairs) { num += (i - mi) * (v - mv); den += (i - mi) ** 2; }
+  const s = num / den;
+  return { c: mv - s * mi, s };
+}
+function grid() {
+  const fx = fitAxis(cfg.points.map(p => [((p.n - 1) % 3) - 1, p.x]), { c: DEF.cx * S.w / 1080, s: DEF.sx * S.w / 1080 });
+  const fy = fitAxis(cfg.points.map(p => [Math.floor((p.n - 1) / 3) - 1, p.y]), { c: DEF.cy * S.h / 2400, s: DEF.sy * S.h / 2400 });
+  return n => ({ x: fx.c + (((n - 1) % 3) - 1) * fx.s, y: fy.c + (Math.floor((n - 1) / 3) - 1) * fy.s });
+}
+function patternDots() {
+  return $('pattern').value.split(/[^1-9]+/).filter(Boolean).map(Number);
+}
+
+async function loadCfg() {
+  try { const r = await fetch('/api/config'); const j = await r.json(); if (j.points) cfg = j; } catch (e) {}
+  renderCal();
+  if (cfg.width && cfg.height) { await api({ cmd: 'set_resolution', w: cfg.width, h: cfg.height }); await poll(); }
+}
+function saveCfg() { fetch('/api/config', { method: 'POST', body: JSON.stringify(cfg) }); renderCal(); }
+function calibrate(n) {
+  cfg.points = cfg.points.filter(p => p.n !== n);
+  cfg.points.push({ n, x: Math.round(S.x), y: Math.round(S.y) });
+  saveCfg(); toast(`Saved pen position as dot ${n}`);
+}
+function renderCal() {
+  $('calList').innerHTML = cfg.points.length
+    ? cfg.points.sort((a, b) => a.n - b.n).map(p => `<span class="chip">dot ${p.n} · ${p.x}, ${p.y}</span>`).join('')
+    : '<span class="none">No calibration yet: using a guess for the MIUI layout.</span>';
+}
+
+// ---------- drawing ----------
+function layout() {
+  const narrow = window.innerWidth <= 1000;
+  const hpx = Math.max(380, Math.min(window.innerHeight - 150, narrow ? 700 : 880));
+  scale = hpx / S.h;
+  cv.width = Math.round(S.w * scale); cv.height = Math.round(S.h * scale);
+}
+function P(x, y) { return [x * scale, y * scale]; }
+function ring(x, y, r, color, width = 2) {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+}
+function draw() {
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // screen background
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0e131b'); bg.addColorStop(1, '#05070a');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  // faint guides
+  ctx.strokeStyle = 'rgba(255,255,255,.035)'; ctx.lineWidth = 1;
+  for (let i = 1; i < 10; i++) { const y = Math.round(i * H / 10) + .5; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+  // status bar zone
+  ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(0, 0, W, 70 * scale);
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.font = '600 10px system-ui, sans-serif';
+  ctx.textAlign = 'center'; ctx.fillText('STATUS BAR · clock, battery', W / 2, 70 * scale - 9); ctx.textAlign = 'start';
+
+  const g = grid(), pat = patternDots();
+
+  // pattern path
+  if (pat.length > 1) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(251,191,36,.55)'; ctx.shadowBlur = 12;
+    ctx.strokeStyle = 'rgba(251,191,36,.85)'; ctx.lineWidth = 5; ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.beginPath(); pat.forEach((n, i) => { const [x, y] = P(g(n).x, g(n).y); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke();
+    ctx.restore();
+    ctx.font = '700 11px system-ui, sans-serif'; ctx.fillStyle = '#fcd277';
+    pat.forEach((n, i) => { const [x, y] = P(g(n).x, g(n).y); ctx.fillText(`#${i + 1}`, x + 17, y - 14); });
+  }
+
+  // dots
+  const calSet = new Set(cfg.points.map(p => p.n));
+  for (let n = 1; n <= 9; n++) {
+    const d = g(n), [x, y] = P(d.x, d.y);
+    const first = pat[0] === n, inPat = pat.includes(n);
+    ctx.beginPath(); ctx.arc(x, y, 20, 0, Math.PI * 2);
+    ctx.fillStyle = first ? 'rgba(52,211,153,.16)' : 'rgba(255,255,255,.04)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2);
+    ctx.fillStyle = first ? '#1f9d73' : inPat ? '#2a3140' : '#1c212b'; ctx.fill();
+    ring(x, y, 13, calSet.has(n) ? '#34d399' : '#4a5364', 1.8);
+    ctx.fillStyle = '#e8eaee'; ctx.font = '700 12px system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(n, x, y + .5);
+    ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+  }
+
+  // pen trail
+  if (trail.length > 1) {
+    ctx.strokeStyle = 'rgba(255,92,92,.8)'; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+    ctx.beginPath(); trail.forEach((p, i) => { const [x, y] = P(p[0], p[1]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke();
+  }
+
+  // local mouse ghost
+  if (hoverCanvas) {
+    const [x, y] = P(hoverCanvas.x, hoverCanvas.y);
+    ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x + 7, y); ctx.moveTo(x, y - 7); ctx.lineTo(x, y + 7); ctx.stroke();
+  }
+
+  // pen
+  const [px, py] = P(S.x, S.y);
+  const col = S.state === 'touch' ? '#ff5c5c' : S.state === 'hover' ? '#5fd0ff' : '#8b94a3';
+  ctx.save();
+  if (S.state !== 'away') { ctx.shadowColor = col; ctx.shadowBlur = 16; }
+  ctx.setLineDash(S.state === 'away' ? [3, 4] : []);
+  ring(px, py, S.state === 'touch' ? 9 : 14, col, 2);
+  ctx.setLineDash([]);
+  if (S.state === 'touch') { ctx.beginPath(); ctx.arc(px, py, 9, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,92,92,.45)'; ctx.fill(); }
+  ctx.beginPath(); ctx.moveTo(px - 22, py); ctx.lineTo(px - 6, py); ctx.moveTo(px + 6, py); ctx.lineTo(px + 22, py);
+  ctx.moveTo(px, py - 22); ctx.lineTo(px, py - 6); ctx.moveTo(px, py + 6); ctx.lineTo(px, py + 22);
+  ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.restore();
+
+  $('statusline').innerHTML =
+    `<span class="chip">pen <span class="state-${S.state}">${S.state.toUpperCase()}</span></span>` +
+    `<span class="chip">${Math.round(S.x)}, ${Math.round(S.y)}</span>` +
+    (hoverCanvas ? `<span class="chip">mouse ${Math.round(hoverCanvas.x)}, ${Math.round(hoverCanvas.y)}</span>` : '');
+}
+
+// ---------- status polling ----------
+let lastBusy = null, resInit = false;
+function setConn(ok, text) {
+  $('conn').className = 'pill ' + (ok ? 'ok' : 'bad');
+  $('connText').textContent = text;
+}
+async function poll() {
+  try {
+    const r = await fetch('/api/status'); const j = await r.json();
+    const sizeChanged = j.w !== S.w || j.h !== S.h;
+    S = j;
+    if (sizeChanged || !resInit) { $('resW').value = j.w; $('resH').value = j.h; resInit = true; }
+    if (sizeChanged) layout();
+    if (j.busy) { trail.push([j.x, j.y]); }
+    lastBusy = j.busy;
+    $('modeTag').textContent = `${j.mode} mode`;
+    $('mouseBox').style.display = j.mode === 'mouse' ? '' : 'none';
+    setConn(true, 'Phone connected');
+    $('statusBox').innerHTML =
+      `<span class="chip">Device <b>${esc(j.device)}</b></span>` +
+      `<span class="chip">AOA <b>v${esc(j.aoa_protocol)}</b></span>` +
+      `<span class="chip">Virtual <b>${esc(j.mode)}</b></span>` +
+      `<span class="chip">Screen <b>${j.w}×${j.h}</b></span>`;
+    $('jobLine').innerHTML = j.busy
+      ? `<span style="color:var(--warn)">● ${esc(j.busy)} running…</span>`
+      : `Job: ${esc(j.last_job || 'idle')}`;
+    let alerts = '';
+    if (j.error) alerts += `<div class="alert err">Last error: ${esc(j.error)}</div>`;
+    if (j.mode === 'mouse' && !j.mouse_homed) alerts += '<div class="alert">Mouse not homed yet: position unknown.</div>';
+    $('alerts').innerHTML = alerts;
+  } catch (e) {
+    setConn(false, 'Server not reachable');
+    $('alerts').innerHTML = '<div class="alert err">Server not reachable. Is unlock_helper.py running?</div>';
+  }
+  draw();
+}
+setInterval(poll, 100);
+
+// ---------- mouse on canvas ----------
+function evPos(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale }; }
+let liveDown = false, inflight = false, pendingPut = null;
+async function livePut(p, state) {
+  pendingPut = { cmd: 'put', x: p.x, y: p.y, state };
+  if (inflight) return;
+  while (pendingPut) { const b = pendingPut; pendingPut = null; inflight = true; await api(b); inflight = false; }
+}
+cv.addEventListener('mousemove', e => {
+  hoverCanvas = evPos(e);
+  if ($('live').checked) {
+    if (liveDown) { trail.push([hoverCanvas.x, hoverCanvas.y]); livePut(hoverCanvas, 'touch'); }
+    else if ($('liveHover').checked) livePut(hoverCanvas, 'hover');
+  }
+});
+cv.addEventListener('mouseleave', () => {
+  hoverCanvas = null;
+  if ($('live').checked) { liveDown = false; livePut(S, 'away'); }
+});
+cv.addEventListener('mousedown', e => {
+  if (e.button !== 0) return;
+  const p = evPos(e);
+  if ($('live').checked) {
+    liveDown = true; trail = [[p.x, p.y]];
+    api({ cmd: 'jump', x: p.x, y: p.y, state: 'touch' });
+  } else {
+    trail = [];
+    api({ cmd: 'jump', x: p.x, y: p.y, state: 'hover' });
+  }
+});
+window.addEventListener('mouseup', e => {
+  if (e.button !== 0 || !liveDown) return;
+  liveDown = false; pendingPut = null;
+  setTimeout(() => api({ cmd: 'state', state: 'away' }), 30);
+});
+cv.addEventListener('contextmenu', e => { e.preventDefault(); api({ cmd: 'state', state: 'away' }); });
+
+// ---------- keyboard ----------
+let calPending = false;
+window.addEventListener('keydown', e => {
+  if ((e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') || e.target.tagName === 'SELECT') return;
+  if (e.key === 'Escape') { api({ cmd: 'abort' }); setTimeout(() => api({ cmd: 'state', state: 'away' }), 80); calPending = false; return; }
+  if (e.key === 'c' || e.key === 'C') { calPending = true; toast('Calibrate: press the dot number 1–9'); return; }
+  if (/^[1-9]$/.test(e.key)) {
+    const n = Number(e.key);
+    if (calPending) { calPending = false; calibrate(n); return; }
+    const d = grid()(n); trail = [];
+    api({ cmd: 'jump', x: d.x, y: d.y, state: 'hover' });
+    return;
+  }
+  const step = e.shiftKey ? 50 : e.altKey ? 2 : 10;
+  const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  if (dirs[e.key]) {
+    e.preventDefault();
+    const st = S.state === 'touch' ? 'touch' : 'hover';
+    api({ cmd: 'put', x: S.x + dirs[e.key][0] * step, y: S.y + dirs[e.key][1] * step, state: st });
+  }
+});
+
+// ---------- resolution ----------
+async function applyResolution(w, h, rescale = true) {
+  if (!(w >= 200 && h >= 200)) return toast('Enter a valid width and height');
+  const ow = S.w, oh = S.h;
+  const j = await api({ cmd: 'set_resolution', w, h });
+  if (!j.ok) return;
+  if (rescale && ow && oh && cfg.points.length) {   // keep calibration valid
+    cfg.points = cfg.points.map(p => ({ n: p.n, x: Math.round(p.x * w / ow), y: Math.round(p.y * h / oh) }));
+  }
+  cfg.width = w; cfg.height = h; saveCfg();
+  S.w = w; S.h = h; trail = []; layout(); draw();
+  toast(`Resolution set to ${w}×${h}`);
+}
+$('resApply').onclick = () => applyResolution(parseInt($('resW').value), parseInt($('resH').value));
+$('resPreset').onchange = () => {
+  const v = $('resPreset').value; if (!v) return;
+  const [w, h] = v.split('x').map(Number); $('resW').value = w; $('resH').value = h;
+  applyResolution(w, h); $('resPreset').value = '';
+};
+[$('resW'), $('resH')].forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') $('resApply').click(); }));
+
+// ---------- buttons ----------
+for (let n = 1; n <= 9; n++) $('calDot').add(new Option(n, n));
+$('calDot').value = 7;
+$('calSave').onclick = () => calibrate(Number($('calDot').value));
+$('calClear').onclick = () => { if (confirm('Delete all calibration points?')) { cfg.points = []; saveCfg(); } };
+$('pattern').addEventListener('input', draw);
+$('drawBtn').onclick = async () => {
+  const pat = patternDots();
+  if (pat.length < 4) return toast('Pattern needs at least 4 dots');
+  if (!confirm(`Draw pattern ${pat.join('-')} now?\n\nThis is a real unlock attempt. Too many wrong attempts lock the phone for a while.`)) return;
+  const g = grid(); trail = [];
+  const j = await api({
+    cmd: 'draw', points: pat.map(n => [g(n).x, g(n).y]), method: $('method').value,
+    speed: Number($('speed').value), hold: Number($('hold').value), dot_pause: Number($('dotPause').value),
+  });
+  if (j.ok) { attempts++; $('attempts').textContent = attempts; }
+};
+$('abortBtn').onclick = () => { api({ cmd: 'abort' }); setTimeout(() => api({ cmd: 'state', state: 'away' }), 80); };
+$('tapBtn').onclick = () => api({ cmd: 'tap', x: S.x, y: S.y });
+$('dtapBtn').onclick = () => api({ cmd: 'doubletap', x: S.x, y: S.y });
+$('swipeBtn').onclick = () => { trail = []; api({ cmd: 'swipe', x1: S.w / 2, y1: S.h * 0.5, x2: S.w / 2, y2: S.h * 0.1, duration: 0.25 }); };
+$('liftBtn').onclick = () => api({ cmd: 'state', state: 'away' });
+$('homeBtn').onclick = () => api({ cmd: 'home' });
+$('gain').onchange = () => api({ cmd: 'set_gain', gain: Number($('gain').value) });
+
+window.addEventListener('resize', () => { layout(); draw(); });
+layout(); loadCfg(); poll();
+</script>
+</body>
+</html>
