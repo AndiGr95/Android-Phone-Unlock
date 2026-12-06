@@ -1,5 +1,8 @@
 # Unlock an Android phone with a broken / black / dead screen (pattern lock, no ADB, no touch needed.)
 
+
+![Web UI](WebUI.png)
+
 **Your phone still runs (you hear sounds, it vibrates, the PC sees it on USB) but the display is black, cracked or the touch layer is dead. It's locked with a pattern, USB debugging was never enabled, and `adb` says `unauthorized`.**
 This tool lets you enter your **pattern lock** from a PC, blind, over a USB cable.
 
