@@ -29,8 +29,8 @@ With **TalkBack** enabled, the phone speaks the item under the pen ("Element 7")
 ## Quick start
 
 ```sh
-git clone <this repo>
-cd <this repo>
+git clone https://github.com/AndiGr95/Android-Phone-Unlock.git
+cd Android-Phone-Unlock
 ./run.sh
 ```
 
