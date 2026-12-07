@@ -131,4 +131,4 @@ Same underlying idea as [scrcpy](https://github.com/Genymobile/scrcpy) `--otg` (
 
 ## License
 
-Pick one before publishing (MIT is a common choice) and add a `LICENSE` file.
+MIT
